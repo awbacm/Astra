@@ -1,4 +1,5 @@
 """Platps: окно планировщика (доска в стиле Worktile). Логика берётся из service.py."""
+import ctypes
 import math
 import os
 import shutil
@@ -76,25 +77,11 @@ def button(parent, text, command, color=None, size=9):
                      cursor="hand2", font=(FONT, size, "bold"))
 
 
-class Panel(tk.Canvas):
-    """Блок со скруглёнными углами; содержимое кладётся в self.inner."""
+class Panel(tk.Frame):
+    """Карточка задачи: обычный блок, высота подстраивается сама."""
     def __init__(self, parent):
-        super().__init__(parent, bg=parent["bg"], highlightthickness=0, width=1, height=1)
-        self.inner = tk.Frame(self, bg=CARD)
-        self.win = self.create_window(12, 10, window=self.inner, anchor="nw")
-        self.inner.bind("<Configure>",
-                        lambda e: self.configure(height=e.height + 20))
-        self.bind("<Configure>", self.draw)
-
-    def draw(self, e):
-        w, h, r = e.width - 1, e.height - 1, 18
-        self.delete("back")
-        self.create_polygon(
-            r, 0, r, 0, w - r, 0, w - r, 0, w, 0, w, r, w, r, w, h - r, w, h - r, w, h,
-            w - r, h, w - r, h, r, h, r, h, 0, h, 0, h - r, 0, h - r, 0, r, 0, r, 0, 0,
-            smooth=True, fill=CARD, tags="back")
-        self.tag_lower("back")
-        self.itemconfigure(self.win, width=w - 23)
+        super().__init__(parent, bg=CARD, padx=8, pady=6)
+        self.inner = self
 
 
 # установленная программа хранит задачи в %APPDATA%\\Platps, иначе в data/
@@ -354,7 +341,9 @@ def offer_install():
                            env={**os.environ, "PLATPS_EXE": str(target)},
                            creationflags=subprocess.CREATE_NO_WINDOW)
             messagebox.showinfo("Platps", "Готово! Platps установлен.", parent=win)
-            subprocess.Popen([str(target)],
+            # не даём новой копии занять временную папку установщика
+            ctypes.windll.kernel32.SetDllDirectoryW(None)
+            subprocess.Popen([str(target)], cwd=target.parent,
                              env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
             done.append(True)
             win.destroy()
@@ -373,6 +362,7 @@ def offer_install():
 
 if __name__ == "__main__":
     # чтобы data/tasks.json находился и при запуске двойным щелчком
-    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    if not getattr(sys, "frozen", False):
+        os.chdir(os.path.dirname(os.path.abspath(__file__)))
     if not offer_install():
         App().mainloop()
