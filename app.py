@@ -1,4 +1,4 @@
-﻿"""Точка входа и консольное меню. Ответственный: Алибек."""
+"""Консольная версия «Астра». Ответственный: Алибек."""
 from models import STATUSES
 from service import TaskService
 from storage import load_data, save_data
@@ -33,7 +33,7 @@ def ask_fields():
 
 
 def menu():
-    print("\n=== Планировщик задач (проект №4) ===")
+    print("\n=== АСТРА — планировщик задач ===")
     print("1 Добавить   2 Редактировать  3 Удалить  4 Показать все")
     print("5 Фильтр/сортировка  6 Сменить статус  7 Поиск 8 Просроченные  0 Выход")
 
@@ -41,7 +41,7 @@ def menu():
 def main():
     data = load_data()
     svc = TaskService(data)
-    print("Планировщик задач. Авторы: Аскар, Алибек.")
+    print("Астра. Авторы: Аскар, Алибек.")
     while True:
         menu()
         cmd = input("Выберите пункт: ").strip()

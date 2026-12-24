@@ -1,5 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# Данные пользователя и настройки — создаются при запуске
 data/
+
+# Сборка оконной версии
 build/
 dist/
-__pycache__/
 *.spec
+*.exe
+*.msi
+
+# Идея / ОС
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
