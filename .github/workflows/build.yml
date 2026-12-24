@@ -11,9 +11,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m unittest -v tests
+      - run: python -m unittest -v tests_ui
       - run: python -m pip install pyinstaller
-      - run: python -m PyInstaller --onefile --windowed --icon star.ico --name Platps-Setup platps.pyw
+      - run: python -m PyInstaller --onefile --windowed --icon star.ico --add-data "star.ico;." --name Astra-Setup astra.pyw
       - uses: actions/upload-artifact@v6
         with:
-          name: Platps-Setup
-          path: dist/Platps-Setup.exe
+          name: Astra-Setup
+          path: dist/Astra-Setup.exe
