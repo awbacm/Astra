@@ -9,12 +9,17 @@
 """
 from __future__ import annotations
 
+import ctypes
+import math
+import os
+import shutil
+import subprocess
 import sys
 import tkinter as tk
 from datetime import date
 from pathlib import Path
 from tkinter import font as tkfont
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 import logo as logo_mod
 import theme as th
@@ -25,6 +30,170 @@ from storage import load_data, save_data
 
 MONTHS = ("янв", "фев", "мар", "апр", "мая", "июн",
           "июл", "авг", "сен", "окт", "ноя", "дек")
+
+
+LANG = "ru"
+WORDS = {
+    'Все': ('Барлығы', 'All'),
+    'Новые': ('Жаңа', 'New'),
+    'В работе': ('Орындалуда', 'In progress'),
+    'Готово': ('Дайын', 'Done'),
+    'Просрочено': ('Мерзімі өткен', 'Overdue'),
+    'По сроку': ('Мерзім бойынша', 'By date'),
+    'По приоритету': ('Басымдық бойынша', 'By priority'),
+    'По номеру': ('Нөмір бойынша', 'By number'),
+    'Высокий': ('Жоғары', 'High'),
+    'Средний': ('Орташа', 'Medium'),
+    'Низкий': ('Төмен', 'Low'),
+    'Новая': ('Жаңа', 'New'),
+    'ТЕМА': ('ТАҚЫРЫП', 'THEME'),
+    'ДИЗАЙН': ('ДИЗАЙН', 'LAYOUT'),
+    'ШРИФТ': ('ҚАРІП', 'FONT'),
+    'ЯЗЫК': ('ТІЛ', 'LANGUAGE'),
+    'Авто': ('Авто', 'Auto'),
+    'Светлая': ('Ашық', 'Light'),
+    'Тёмная': ('Қараңғы', 'Dark'),
+    'Комфорт': ('Кең', 'Comfort'),
+    'Компакт': ('Ықшам', 'Compact'),
+    'ПЛАНИРОВЩИК ЗАДАЧ': ('ТАПСЫРМА ЖОСПАРЛАУШЫСЫ', 'TASK PLANNER'),
+    'ЗАДАЧА': ('ТАПСЫРМА', 'TASK'),
+    'СРОК': ('МЕРЗІМІ', 'DUE DATE'),
+    'ПРИОРИТЕТ': ('БАСЫМДЫҚ', 'PRIORITY'),
+    'СТАТУС': ('КҮЙІ', 'STATUS'),
+    'НАЗВАНИЕ': ('АТАУЫ', 'TITLE'),
+    'ОПИСАНИЕ': ('СИПАТТАМАСЫ', 'DESCRIPTION'),
+    'ГГГГ-ММ-ДД': ('ЖЖЖЖ-АА-КК', 'YYYY-MM-DD'),
+    'Например: сдать отчёт по практике': ('Мысалы: тәжірибе есебін тапсыру', 'E.g. submit the report'),
+    'Добавить': ('Қосу', 'Add'),
+    'Поиск по задачам': ('Тапсырмаларды іздеу', 'Search tasks'),
+    'Изменить': ('Өзгерту', 'Edit'),
+    'Удалить': ('Жою', 'Delete'),
+    'Сохранить': ('Сақтау', 'Save'),
+    'Отмена': ('Бас тарту', 'Cancel'),
+    'Удаление': ('Жою', 'Delete'),
+    'Удалить задачу?': ('Тапсырма жойылсын ба?', 'Delete this task?'),
+    'Ничего не найдено': ('Ештеңе табылмады', 'Nothing found'),
+    'Пока пусто': ('Әзірге бос', 'Nothing yet'),
+    'Попробуйте изменить фильтр или поисковый запрос.': ('Сүзгіні немесе іздеуді өзгертіңіз.', 'Try another filter or search.'),
+    'Добавьте первую задачу — она появится здесь.': ('Алғашқы тапсырманы қосыңыз.', 'Add your first task.'),
+    'Задача добавлена': ('Тапсырма қосылды', 'Task added'),
+    'Задача удалена': ('Тапсырма жойылды', 'Task deleted'),
+    'Изменения сохранены': ('Өзгерістер сақталды', 'Changes saved'),
+    'Статус': ('Күйі', 'Status'),
+    'приоритет': ('басымдық', 'priority'),
+    'Задача №': ('Тапсырма №', 'Task #'),
+    'Всего': ('Барлығы', 'Total'),
+    'активных': ('белсенді', 'active'),
+    'готово': ('дайын', 'done'),
+    'просрочено': ('мерзімі өткен', 'overdue'),
+    'Название не может быть пустым': ('Атауы бос болмауы керек', 'Title cannot be empty'),
+    'Название длиннее 120 символов': ('Атауы 120 таңбадан ұзын', 'Title is over 120 characters'),
+    'Дата должна быть в формате ГГГГ-ММ-ДД': ('Күні ЖЖЖЖ-АА-КК түрінде болуы керек', 'Date must be YYYY-MM-DD'),
+}
+MONTH_NAMES = {"kk": "қаң ақп нау сәу мам мау шіл там қыр қаз қар жел".split(),
+               "en": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()}
+
+
+def tr(text: str) -> str:
+    """Перевод надписи; русский текст служит ключом."""
+    if LANG == "ru" or text not in WORDS:
+        return text
+    return WORDS[text][0 if LANG == "kk" else 1]
+
+
+def tr_error(text: str) -> str:
+    return "; ".join(tr(part) for part in text.split("; "))
+
+
+DATA_PATH = (Path(os.getenv("APPDATA", str(Path.home()))) / "Platps" / "tasks.json"
+             if getattr(sys, "frozen", False) else Path("data/tasks.json"))
+
+
+def windows_value(key, name):
+    """Читает настройку Windows; на других системах возвращает None."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
+            return winreg.QueryValueEx(handle, name)[0]
+    except (ImportError, OSError):
+        return None
+
+
+def system_theme():
+    light = windows_value(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                          "AppsUseLightTheme")
+    return "light" if light == 1 else "dark"
+
+
+def system_accent():
+    value = windows_value(r"Software\Microsoft\Windows\DWM", "AccentColor")
+    if value is None:
+        return None
+    return f"#{value & 255:02x}{value >> 8 & 255:02x}{value >> 16 & 255:02x}"
+
+
+def star_icon():
+    """Алая пятиконечная звезда на прозрачном фоне."""
+    points = [(32 + r * math.sin(i * math.pi / 5), 34 - r * math.cos(i * math.pi / 5))
+              for i, r in enumerate([31, 12] * 5)]
+    image = tk.PhotoImage(width=64, height=64)
+    for y in range(64):
+        for x in range(64):
+            inside = False
+            for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]):
+                if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+                    inside = not inside
+            if inside:
+                image.put("#d7141f", (x, y))
+    return image
+
+
+def offer_install():
+    """Свой установщик на русском: копирует exe и делает ярлыки. True = выйти."""
+    if not (getattr(sys, "frozen", False) and os.name == "nt"):
+        return False
+    source = Path(sys.executable)
+    target = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Platps" / "Platps.exe"
+    if source.resolve() == target.resolve():
+        return False
+    win = tk.Tk()
+    win.title("Установка Астры")
+    win.resizable(False, False)
+    done = []
+    tk.Label(win, text="★", fg="#d7141f", font=(FONT, 40)).pack()
+    tk.Label(win, text="Добро пожаловать в Астру!\nПрограмма установится для вашего "
+             "пользователя,\nярлыки появятся на рабочем столе и в меню «Пуск».",
+             font=(FONT, 11), padx=30).pack()
+
+    def install():
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+            script = ("$s = New-Object -ComObject WScript.Shell; "
+                      "foreach ($f in 'Desktop','Programs') { "
+                      "$l = $s.CreateShortcut([Environment]::GetFolderPath($f) + '\\Астра.lnk'); "
+                      "$l.TargetPath = $env:PLATPS_EXE; $l.Save(); Remove-Item -ErrorAction Ignore ([Environment]::GetFolderPath($f) + '\\Platps.lnk') }")
+            subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True,
+                           env={**os.environ, "PLATPS_EXE": str(target)},
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+            messagebox.showinfo("Астра", "Готово! Астра установлена.", parent=win)
+            # не даём новой копии занять временную папку установщика
+            ctypes.windll.kernel32.SetDllDirectoryW(None)
+            subprocess.Popen([str(target)], cwd=target.parent,
+                             env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+            done.append(True)
+            win.destroy()
+        except (OSError, subprocess.CalledProcessError) as error:
+            messagebox.showerror("Platps", f"Не получилось установить. Закройте программу "
+                                 f"и попробуйте ещё раз.\n{error}", parent=win)
+
+    tk.Button(win, text="Установить", command=install, bg="#c8102e", fg="white",
+              font=(FONT, 11, "bold"), padx=20).pack(pady=(16, 6))
+    closed = []
+    tk.Button(win, text="Запустить без установки",
+              command=lambda: (closed.append(1), win.destroy())).pack(pady=(0, 16))
+    win.mainloop()
+    return not closed
 
 
 class PlaceholderEntry(tk.Entry):
@@ -120,19 +289,47 @@ class Segmented:
 
 
 class AstraApp:
-    FILTERS = (("all", "Все"), ("todo", "Новые"), ("in_progress", "В работе"),
-               ("done", "Готово"), ("overdue", "Просрочено"))
-    SORT_LABELS = {"По сроку": "due_date", "По приоритету": "priority", "По номеру": "id"}
-    PRIORITY_TO_LABEL = {"high": "Высокий", "medium": "Средний", "low": "Низкий"}
-    LABEL_TO_PRIORITY = {v: k for k, v in PRIORITY_TO_LABEL.items()}
-    STATUS_LABELS = {"todo": "Новая", "in_progress": "В работе", "done": "Готово"}
-    LABEL_TO_STATUS = {v: k for k, v in STATUS_LABELS.items()}
+    def _labels(self) -> None:
+        self.FILTERS = (("all", tr("Все")), ("todo", tr("Новые")),
+                        ("in_progress", tr("В работе")), ("done", tr("Готово")),
+                        ("overdue", tr("Просрочено")))
+        self.SORT_LABELS = {tr("По сроку"): "due_date", tr("По приоритету"): "priority",
+                            tr("По номеру"): "id"}
+        self.PRIORITY_TO_LABEL = {"high": tr("Высокий"), "medium": tr("Средний"),
+                                  "low": tr("Низкий")}
+        self.LABEL_TO_PRIORITY = {v: k for k, v in self.PRIORITY_TO_LABEL.items()}
+        self.STATUS_LABELS = {"todo": tr("Новая"), "in_progress": tr("В работе"),
+                              "done": tr("Готово")}
+        self.LABEL_TO_STATUS = {v: k for k, v in self.STATUS_LABELS.items()}
+
+    def _resolve_theme(self) -> str:
+        choice = self.data.get("theme", "system")
+        return choice if choice in th.PALETTES else system_theme()
+
+    def _set_lang(self, code: str) -> None:
+        global LANG
+        LANG = self.data["lang"] = code
+        save_data(self.data, DATA_PATH)
+        for child in self.root.winfo_children():
+            child.destroy()
+        self._skins, self._palette_hooks, self._comboboxes = [], [], []
+        self._build()
+        self._apply_theme()
+        self.refresh()
+
+    def _watch_system(self) -> None:
+        self.mgr.set(theme=self._resolve_theme())
+        self.root.after(3000, self._watch_system)
+
     STATUS_CYCLE = {"todo": "in_progress", "in_progress": "done", "done": "todo"}
 
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.settings = load_settings()
-        self.mgr = th.ThemeManager(self.settings["theme"], self.settings["design"])
+        global LANG
+        self.data = load_data(DATA_PATH)
+        LANG = self.data.get("lang", "ru")
+        self.settings = load_settings(DATA_PATH.with_name("settings.json"))
+        self.mgr = th.ThemeManager(self._resolve_theme(), self.settings["design"])
         self.mgr.subscribe(self._on_model_change)
 
         self.family = th.pick_family(sorted(set(tkfont.families(root))),
@@ -145,20 +342,20 @@ class AstraApp:
         self._msg_token = 0
         self._wrap_labels: list = []
 
-        self.data = load_data()
         self.svc = TaskService(self.data)
         self.filter_key = "all"
 
         self.style = ttk.Style(root)
 
-        root.title("Астра — планировщик задач")
-        root.geometry("1080x720")
-        root.minsize(940, 600)
+        root.title("Астра")
+        root.geometry("1220x760")
+        root.minsize(1100, 600)
         root.protocol("WM_DELETE_WINDOW", self._on_close)
 
         self._build()
         self._apply_theme()
         self.refresh()
+        self.root.after(3000, self._watch_system)
 
         root.bind("<Control-t>", lambda e: self._set_theme(th.TOGGLE[self.mgr.theme]))
         root.bind_all("<MouseWheel>", self._on_wheel)
@@ -311,6 +508,7 @@ class AstraApp:
 
     # ------------------------------------------------------------------- сборка
     def _build(self) -> None:
+        self._labels()
         self.wrap = tk.Frame(self.root)
         self.wrap.pack(fill="both", expand=True)
         self.skin(self.wrap, bg="bg")
@@ -334,21 +532,26 @@ class AstraApp:
         controls.pack(side="right", anchor="n")
         self.skin(controls, bg="bg")
 
-        box = self._group(controls, "ТЕМА")
+        box = self._group(controls, tr("ТЕМА"))
         self.theme_seg = Segmented(
-            self, box, (("light", "Светлая"), ("dark", "Тёмная")),
-            self.mgr.theme, lambda key: self._set_theme(key))
+            self, box, (("system", tr("Авто")), ("light", tr("Светлая")), ("dark", tr("Тёмная"))),
+            self.data.get("theme", "system"), lambda key: self._set_theme(key))
         self.theme_seg.frame.pack(anchor="w")
 
-        box = self._group(controls, "ДИЗАЙН")
+        box = self._group(controls, tr("ДИЗАЙН"))
         self.design_seg = Segmented(
-            self, box, (("comfort", "Комфорт"), ("compact", "Компакт")),
+            self, box, (("comfort", tr("Комфорт")), ("compact", tr("Компакт"))),
             self.mgr.design, lambda key: self._set_design(key))
         self.design_seg.frame.pack(anchor="w")
 
-        self._segments = [self.theme_seg, self.design_seg]
+        box = self._group(controls, tr("ЯЗЫК"))
+        self.lang_seg = Segmented(self, box, (("ru", "RU"), ("kk", "ҚАЗ"), ("en", "EN")),
+                                  LANG, self._set_lang)
+        self.lang_seg.frame.pack(anchor="w")
 
-        box = self._group(controls, "ШРИФТ")
+        self._segments = [self.theme_seg, self.design_seg, self.lang_seg]
+
+        box = self._group(controls, tr("ШРИФТ"))
         families = sorted(set(tkfont.families(self.root)))
         if self.family not in families:
             families = sorted(families + [self.family])
@@ -374,25 +577,14 @@ class AstraApp:
         canvas = self.brand
         canvas.delete("all")
 
-        radius = self.mgr.m["star_radius"]
-        cx, cy = radius + 10, radius + 10
-        logo_mod.draw_star(canvas, cx, cy, radius, pal)
-
-        wordmark = self.font_obj(self.font("wordmark", "bold"))
-        tagline = self.font_obj(self.font("tagline", "bold"))
-        h_word = wordmark.metrics("linespace")
-        h_tag = tagline.metrics("linespace")
-        block = h_word + 2 + h_tag
-        top = cy - block / 2
-
-        x0 = cx + radius + 14
-        end_word = self._spaced(canvas, x0, top, "АСТРА", wordmark, pal["text"],
-                                max(2, int(round(h_word * 0.11))))
-        end_tag = self._spaced(canvas, x0 + 1, top + h_word + 2, "ПЛАНИРОВЩИК ЗАДАЧ",
-                               tagline, pal["muted"], max(1, int(round(h_tag * 0.28))))
-
-        canvas.configure(width=int(max(end_word, end_tag) + 12),
-                         height=int(max(2 * radius + 20, block + 10)))
+        title = (self.family, self.mgr.m["fs"]["wordmark"], "bold")
+        item = canvas.create_text(4, 4, text="★ Астра", fill=pal["accent"],
+                                  font=title, anchor="nw")
+        small = canvas.create_text(6, canvas.bbox(item)[3] + 2, text=tr("ПЛАНИРОВЩИК ЗАДАЧ"),
+                                   fill=pal["muted"], anchor="nw",
+                                   font=self.font("tagline", "bold"))
+        right = max(canvas.bbox(item)[2], canvas.bbox(small)[2])
+        canvas.configure(width=right + 8, height=canvas.bbox(small)[3] + 4)
 
     def _spaced(self, canvas, x: float, y: float, text: str, fnt, fill: str,
                 spacing: int) -> float:
@@ -415,27 +607,27 @@ class AstraApp:
         inner = self.composer_inner
         inner.grid_columnconfigure(0, weight=1)
 
-        self._caption(inner, "ЗАДАЧА", 0, 0, "w")
-        self.title_entry = PlaceholderEntry(inner, self, "Например: сдать отчёт по практике")
+        self._caption(inner, tr("ЗАДАЧА"), 0, 0, "w")
+        self.title_entry = PlaceholderEntry(inner, self, tr("Например: сдать отчёт по практике"))
         self.title_entry.grid(row=1, column=0, sticky="ew", ipady=5, padx=(0, 10))
         self.title_entry.bind("<Return>", lambda e: self._add_task())
 
-        self._caption(inner, "СРОК", 0, 1, "w")
-        self.date_entry = PlaceholderEntry(inner, self, "ГГГГ-ММ-ДД")
+        self._caption(inner, tr("СРОК"), 0, 1, "w")
+        self.date_entry = PlaceholderEntry(inner, self, tr("ГГГГ-ММ-ДД"))
         self.date_entry.configure(width=13)
         self.date_entry.grid(row=1, column=1, sticky="w", ipady=5, padx=(0, 10))
         self.date_entry.bind("<Return>", lambda e: self._add_task())
 
-        self._caption(inner, "ПРИОРИТЕТ", 0, 2, "w")
+        self._caption(inner, tr("ПРИОРИТЕТ"), 0, 2, "w")
         self.priority_box = ttk.Combobox(inner, state="readonly", width=10,
                                          values=list(self.PRIORITY_TO_LABEL.values()),
                                          style="Astra.TCombobox")
-        self.priority_box.set("Средний")
+        self.priority_box.set(tr("Средний"))
         self.priority_box.grid(row=1, column=2, sticky="w", padx=(0, 10))
         self.skin(self.priority_box, font=("small", "normal"))
         self._comboboxes.append(self.priority_box)
 
-        add_btn = tk.Button(inner, text="Добавить", relief="flat", bd=0,
+        add_btn = tk.Button(inner, text=tr("Добавить"), relief="flat", bd=0,
                             highlightthickness=0, cursor="hand2",
                             command=self._add_task)
         add_btn.grid(row=1, column=3, sticky="e", ipadx=16, ipady=6)
@@ -455,7 +647,7 @@ class AstraApp:
         self.filters.pack(fill="x")
         self.skin(self.filters, bg="bg")
 
-        self.search_entry = PlaceholderEntry(self.filters, self, "Поиск по задачам")
+        self.search_entry = PlaceholderEntry(self.filters, self, tr("Поиск по задачам"))
         self.search_entry.configure(width=22)
         self.search_entry.pack(side="right", ipady=5)
         self.search_entry.bind("<KeyRelease>", lambda e: self.refresh())
@@ -463,7 +655,7 @@ class AstraApp:
         self.sort_box = ttk.Combobox(self.filters, state="readonly", width=14,
                                      values=list(self.SORT_LABELS),
                                      style="Astra.TCombobox")
-        self.sort_box.set("По сроку")
+        self.sort_box.set(tr("По сроку"))
         self.sort_box.pack(side="right", padx=(0, 8))
         self.sort_box.bind("<<ComboboxSelected>>", lambda e: self.refresh())
         self.skin(self.sort_box, font=("small", "normal"))
@@ -518,7 +710,11 @@ class AstraApp:
         self.refresh()
 
     def _set_theme(self, key: str) -> None:
-        self.mgr.set(theme=key)
+        self.data["theme"] = key
+        save_data(self.data, DATA_PATH)
+        self.theme_seg.value = key
+        self.theme_seg.paint()
+        self.mgr.set(theme=self._resolve_theme())
 
     def _set_design(self, key: str) -> None:
         self.mgr.set(design=key)
@@ -548,10 +744,10 @@ class AstraApp:
     def _save_prefs(self) -> None:
         self.settings.update(theme=self.mgr.theme, design=self.mgr.design,
                              font=self.family)
-        save_settings(self.settings)
+        save_settings(self.settings, DATA_PATH.with_name("settings.json"))
 
     def _on_close(self) -> None:
-        save_data(self.data)
+        save_data(self.data, DATA_PATH)
         self._save_prefs()
         self.root.destroy()
 
@@ -582,11 +778,28 @@ class AstraApp:
         for child in self.list_inner.winfo_children():
             child.destroy()
         items = self._visible_tasks()
-        if items:
-            for task in items:
-                self._build_card(self.list_inner, task)
+        self.board = self.filter_key == "all" and bool(items)
+        if self.board:
+            for index, (status, name) in enumerate(self.STATUS_LABELS.items()):
+                column = tk.Frame(self.list_inner, bg=self.mgr.pal["bg"])
+                column.grid(row=0, column=index, sticky="new", padx=(0, 10))
+                self.list_inner.grid_columnconfigure(index, weight=1, uniform="col")
+                group = [t for t in items if t.status == status]
+                tk.Label(column, text=f"{name}  {len(group)}", bg=self.mgr.pal["bg"],
+                         fg=self.mgr.pal["text"], font=self.font("h1", "bold")).pack(
+                    anchor="w", pady=(0, 6))
+                for task in group:
+                    self._build_card(column, task)
         else:
-            self._build_empty_state(self.list_inner)
+            for index in range(3):
+                self.list_inner.grid_columnconfigure(index, weight=0, uniform="")
+            self.list_inner.grid_columnconfigure(0, weight=1)
+            holder = tk.Frame(self.list_inner, bg=self.mgr.pal["bg"])
+            holder.grid(row=0, column=0, sticky="ew")
+            for task in items:
+                self._build_card(holder, task)
+            if not items:
+                self._build_empty_state(holder)
         self._update_pills()
         self._update_stats()
         self._apply_wraplength(self.list_canvas.winfo_width())
@@ -600,7 +813,8 @@ class AstraApp:
     def _apply_wraplength(self, width: int) -> None:
         # Ширина текста в карточке зависит только от ширины списка: обратной
         # связи нет, поэтому перерисовка не зацикливается.
-        limit = max(180, int(width) - 230)
+        limit = (max(150, int(width) // 3 - 90) if getattr(self, "board", False)
+                 else max(180, int(width) - 230))
         for label in self._wrap_labels:
             try:
                 label.configure(wraplength=limit)
@@ -618,7 +832,7 @@ class AstraApp:
         if priority == "high":
             return pal["accent"]
         if priority == "medium":
-            return th.mix(pal["accent"], pal["bg"], 0.55)
+            return th.mix(pal["accent"], pal["muted"], 0.6)
         return pal["border_strong"]
 
     def _build_card(self, parent, task) -> None:
@@ -661,7 +875,7 @@ class AstraApp:
             pieces.append((self._format_date(task.due_date),
                            pal["danger"] if overdue else pal["muted"]))
         pieces.append((self.PRIORITY_TO_LABEL.get(task.priority, task.priority).lower()
-                       + " приоритет", self._priority_color(task.priority)))
+                       + " " + tr("приоритет"), self._priority_color(task.priority)))
         pieces.append((self.STATUS_LABELS.get(task.status, task.status).lower(),
                        pal["muted"]))
         for index, (text, color) in enumerate(pieces):
@@ -683,10 +897,13 @@ class AstraApp:
             self._wrap_labels.append(desc_lbl)
 
         actions = tk.Frame(card, bg=pal["surface"])
-        actions.pack(side="right", anchor="n", padx=(0, 10), pady=max(2, m["card_pad"] - 3))
-        self._ghost_button(actions, "Изменить",
+        if self.board:
+            actions.pack(side="bottom", anchor="e", padx=6, pady=(0, 6), before=stripe)
+        else:
+            actions.pack(side="right", anchor="n", padx=(0, 10), pady=max(2, m["card_pad"] - 3))
+        self._ghost_button(actions, tr("Изменить"),
                            lambda t=task: self._open_edit(t)).pack(side="left")
-        self._ghost_button(actions, "Удалить",
+        self._ghost_button(actions, tr("Удалить"),
                            lambda t=task: self._ask_delete(t)).pack(side="left", padx=(2, 0))
 
 
@@ -723,11 +940,11 @@ class AstraApp:
         has_tasks = bool(self.svc.tasks)
         box = tk.Frame(parent, bg=pal["bg"])
         box.pack(fill="both", expand=True, pady=56)
-        tk.Label(box, text="Ничего не найдено" if has_tasks else "Пока пусто",
+        tk.Label(box, text=tr("Ничего не найдено") if has_tasks else tr("Пока пусто"),
                  bg=pal["bg"], fg=pal["text_dim"],
                  font=self.font("h1", "bold")).pack()
-        hint = ("Попробуйте изменить фильтр или поисковый запрос." if has_tasks
-                else "Добавьте первую задачу — она появится здесь.")
+        hint = (tr("Попробуйте изменить фильтр или поисковый запрос.") if has_tasks
+                else tr("Добавьте первую задачу — она появится здесь."))
         tk.Label(box, text=hint, bg=pal["bg"], fg=pal["muted"],
                  font=self.font("small")).pack(pady=(6, 0))
 
@@ -737,7 +954,7 @@ class AstraApp:
             parsed = date.fromisoformat(value)
         except ValueError:
             return value
-        return f"{parsed.day} {MONTHS[parsed.month - 1]}"
+        return f"{parsed.day} {MONTH_NAMES.get(LANG, MONTHS)[parsed.month - 1]}"
 
     def _update_pills(self) -> None:
         pal = self.mgr.pal
@@ -769,8 +986,8 @@ class AstraApp:
         done = total - active
         overdue = len(self.svc.overdue())
         self.stats.configure(
-            text=f"Всего {total}  ·  активных {active}  ·  готово {done}"
-                 f"  ·  просрочено {overdue}  ·  data/tasks.json")
+            text=f"{tr('Всего')} {total}  ·  {tr('активных')} {active}  ·  "
+                 f"{tr('готово')} {done}  ·  {tr('просрочено')} {overdue}")
 
     def _flash(self, text: str, error: bool = False) -> None:
         pal = self.mgr.pal
@@ -791,26 +1008,26 @@ class AstraApp:
         try:
             self.svc.add(title, "", due, priority)
         except ValueError as exc:
-            self._flash(str(exc), error=True)
+            self._flash(tr_error(str(exc)), error=True)
             return
-        save_data(self.data)
+        save_data(self.data, DATA_PATH)
         self.title_entry.clear()
         self.date_entry.clear()
         self.filter_key = "all"
         self.refresh()
         self.list_canvas.yview_moveto(0.0)
-        self._flash("Задача добавлена")
+        self._flash(tr("Задача добавлена"))
 
     def _cycle_status(self, task) -> None:
         nxt = self.STATUS_CYCLE.get(task.status, "todo")
         try:
             self.svc.set_status(task.id, nxt)
         except (ValueError, KeyError) as exc:
-            self._flash(str(exc), error=True)
+            self._flash(tr_error(str(exc)), error=True)
             return
-        save_data(self.data)
+        save_data(self.data, DATA_PATH)
         self.refresh()
-        self._flash("Статус: " + self.STATUS_LABELS[nxt].lower())
+        self._flash(tr("Статус") + ": " + self.STATUS_LABELS[nxt].lower())
 
     # ------------------------------------------------------------- диалоги
     def _dialog(self, title: str):
@@ -866,13 +1083,13 @@ class AstraApp:
 
     def _open_edit(self, task) -> None:
         pal = self.mgr.pal
-        top, body = self._dialog(f"Задача №{task.id}")
+        top, body = self._dialog(tr("Задача №") + str(task.id))
 
-        self._dialog_caption(body, "НАЗВАНИЕ")
+        self._dialog_caption(body, tr("НАЗВАНИЕ"))
         title_entry = self._dialog_entry(body, task.title)
         title_entry.pack(fill="x", ipady=5, pady=(0, 12))
 
-        self._dialog_caption(body, "ОПИСАНИЕ")
+        self._dialog_caption(body, tr("ОПИСАНИЕ"))
         desc_entry = self._dialog_entry(body, task.description)
         desc_entry.pack(fill="x", ipady=5, pady=(0, 12))
 
@@ -881,26 +1098,26 @@ class AstraApp:
 
         col_due = tk.Frame(row, bg=pal["surface"])
         col_due.pack(side="left", fill="x", expand=True)
-        self._dialog_caption(col_due, "СРОК")
+        self._dialog_caption(col_due, tr("СРОК"))
         due_entry = self._dialog_entry(col_due, task.due_date)
         due_entry.pack(fill="x", ipady=5)
 
         col_prio = tk.Frame(row, bg=pal["surface"])
         col_prio.pack(side="left", fill="x", expand=True, padx=(10, 0))
-        self._dialog_caption(col_prio, "ПРИОРИТЕТ")
+        self._dialog_caption(col_prio, tr("ПРИОРИТЕТ"))
         prio_box = ttk.Combobox(col_prio, state="readonly",
                                 values=list(self.PRIORITY_TO_LABEL.values()),
                                 style="Astra.TCombobox", font=self.font("small"))
-        prio_box.set(self.PRIORITY_TO_LABEL.get(task.priority, "Средний"))
+        prio_box.set(self.PRIORITY_TO_LABEL.get(task.priority, tr("Средний")))
         prio_box.pack(fill="x")
 
         col_status = tk.Frame(row, bg=pal["surface"])
         col_status.pack(side="left", fill="x", expand=True, padx=(10, 0))
-        self._dialog_caption(col_status, "СТАТУС")
+        self._dialog_caption(col_status, tr("СТАТУС"))
         status_box = ttk.Combobox(col_status, state="readonly",
                                   values=list(self.STATUS_LABELS.values()),
                                   style="Astra.TCombobox", font=self.font("small"))
-        status_box.set(self.STATUS_LABELS.get(task.status, "Новая"))
+        status_box.set(self.STATUS_LABELS.get(task.status, tr("Новая")))
         status_box.pack(fill="x")
 
         error_lbl = tk.Label(body, text="", bg=pal["surface"], fg=pal["danger"],
@@ -922,15 +1139,15 @@ class AstraApp:
                     status=self.LABEL_TO_STATUS.get(status_box.get(), "todo"),
                 )
             except (ValueError, KeyError) as exc:
-                error_lbl.configure(text=str(exc))
+                error_lbl.configure(text=tr_error(str(exc)))
                 return
-            save_data(self.data)
+            save_data(self.data, DATA_PATH)
             top.destroy()
             self.refresh()
-            self._flash("Изменения сохранены")
+            self._flash(tr("Изменения сохранены"))
 
-        self._dialog_button(buttons, "Сохранить", on_save).pack(side="right")
-        self._dialog_button(buttons, "Отмена", top.destroy,
+        self._dialog_button(buttons, tr("Сохранить"), on_save).pack(side="right")
+        self._dialog_button(buttons, tr("Отмена"), top.destroy,
                             primary=False).pack(side="right", padx=(0, 8))
 
         top.bind("<Return>", lambda e: on_save())
@@ -939,9 +1156,9 @@ class AstraApp:
 
     def _ask_delete(self, task) -> None:
         pal = self.mgr.pal
-        top, body = self._dialog("Удаление")
+        top, body = self._dialog(tr("Удаление"))
 
-        tk.Label(body, text="Удалить задачу?", bg=pal["surface"], fg=pal["text"],
+        tk.Label(body, text=tr("Удалить задачу?"), bg=pal["surface"], fg=pal["text"],
                  font=self.font("h1", "bold")).pack(anchor="w")
         tk.Label(body, text=task.title[:90], bg=pal["surface"], fg=pal["muted"],
                  font=self.font("small"), wraplength=360, justify="left").pack(
@@ -952,16 +1169,16 @@ class AstraApp:
 
         def on_delete():
             self.svc.delete(task.id)
-            save_data(self.data)
+            save_data(self.data, DATA_PATH)
             top.destroy()
             self.refresh()
-            self._flash("Задача удалена")
+            self._flash(tr("Задача удалена"))
 
-        delete_btn = self._dialog_button(buttons, "Удалить", on_delete)
+        delete_btn = self._dialog_button(buttons, tr("Удалить"), on_delete)
         delete_btn.configure(bg=pal["danger"],
                              activebackground=th.mix(pal["danger"], pal["shadow"], 0.18))
         delete_btn.pack(side="right")
-        self._dialog_button(buttons, "Отмена", top.destroy,
+        self._dialog_button(buttons, tr("Отмена"), top.destroy,
                             primary=False).pack(side="right", padx=(0, 8))
 
         self._show_dialog(top)
@@ -987,13 +1204,13 @@ def main() -> None:
             windll.shcore.SetProcessDpiAwareness(1)
         except Exception:
             pass
+    if not getattr(sys, "frozen", False):
+        os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    if offer_install():
+        return
     root = tk.Tk()
-    try:
-        icon = _icon_path()
-        if icon.exists():
-            root.iconbitmap(default=str(icon))
-    except tk.TclError:
-        pass
+    icon = star_icon()
+    root.iconphoto(True, icon)
     AstraApp(root)
     root.mainloop()
 
