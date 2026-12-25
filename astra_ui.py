@@ -21,7 +21,6 @@ from pathlib import Path
 from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 
-import logo as logo_mod
 import theme as th
 from models import STATUSES
 from service import PRIORITY_ORDER, TaskService
@@ -126,11 +125,6 @@ def system_theme():
     return "light" if light == 1 else "dark"
 
 
-def system_accent():
-    value = windows_value(r"Software\Microsoft\Windows\DWM", "AccentColor")
-    if value is None:
-        return None
-    return f"#{value & 255:02x}{value >> 8 & 255:02x}{value >> 16 & 255:02x}"
 
 
 def star_icon():
@@ -375,18 +369,6 @@ class AstraApp:
                          ("" if weight == "normal" else weight, extra) if part)
         return (self.family, size, style) if style else (self.family, size)
 
-    def font_obj(self, spec) -> tkfont.Font:
-        if spec not in self._font_cache:
-            kwargs = {}
-            style = spec[2] if len(spec) > 2 else ""
-            if "bold" in style:
-                kwargs["weight"] = "bold"
-            if "overstrike" in style:
-                kwargs["overstrike"] = 1
-            if "italic" in style:
-                kwargs["slant"] = "italic"
-            self._font_cache[spec] = tkfont.Font(family=spec[0], size=spec[1], **kwargs)
-        return self._font_cache[spec]
 
     # ------------------------------------------------------------ тема и скины
     def skin(self, widget, **roles):
@@ -587,14 +569,6 @@ class AstraApp:
         right = max(canvas.bbox(item)[2], canvas.bbox(small)[2])
         canvas.configure(width=right + 8, height=canvas.bbox(small)[3] + 4)
 
-    def _spaced(self, canvas, x: float, y: float, text: str, fnt, fill: str,
-                spacing: int) -> float:
-        cursor = x
-        for char in text:
-            canvas.create_text(cursor, y, text=char, fill=fill, font=fnt, anchor="nw",
-                               tags="brand")
-            cursor += fnt.measure(char) + spacing
-        return cursor
 
     def _build_composer(self) -> None:
         self.composer = tk.Frame(self.wrap, bd=0, highlightthickness=1)
@@ -1192,10 +1166,6 @@ class AstraApp:
                     add="+")
 
 
-def _icon_path() -> Path:
-    """star.ico рядом со скриптом или внутри собранного PyInstaller exe."""
-    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-    return base / "star.ico"
 
 
 def main() -> None:

@@ -1,4 +1,4 @@
-"""Тесты оформления: палитры, переключение темы/дизайна, настройки, звезда.
+"""Тесты оформления: палитры, переключение темы/дизайна, настройки.
 
 Tk здесь не нужен — проверяется логика, которую использует интерфейс.
 """
@@ -6,7 +6,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import logo
 import theme as th
 from settings import load_settings, save_settings
 
@@ -69,46 +68,6 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(load_settings(path)["design"], "comfort")
             path.write_text('{"theme": "neon"}', encoding="utf-8")
             self.assertEqual(load_settings(path)["theme"], "light")
-
-
-class StarTests(unittest.TestCase):
-    def test_star_fits_canvas_and_has_volume(self):
-        for name, pal in th.PALETTES.items():
-            ops = logo.star_scene(50, 50, 30, pal)
-            kinds = [op[0] for op in ops]
-            self.assertIn("poly", kinds)
-            self.assertIn("line", kinds)
-            self.assertGreaterEqual(kinds.count("poly"), 12, f"{name}: мало граней")
-            xs, ys = [], []
-            for op in ops:
-                if op[0] == "poly":
-                    xs += op[1][0::2]
-                    ys += op[1][1::2]
-                elif op[0] == "line":
-                    xs += op[1][0::2]
-                    ys += op[1][1::2]
-                elif op[0] == "oval":
-                    xs += [op[1], op[3]]
-                    ys += [op[2], op[4]]
-            self.assertLess(min(xs), 50 - 30, f"{name}: нет тени/свечения")
-            self.assertGreater(max(xs), 50 + 30, f"{name}: нет свечения")
-
-    def test_every_facet_has_its_own_shade(self):
-        # иначе теневые грани сливаются в одно пятно и звезда выглядит плоской
-        for name, pal in th.PALETTES.items():
-            ops = logo.star_scene(50, 50, 30, pal)
-            facets = [op[2] for op in ops
-                      if op[0] == "poly" and op[2] and len(op[1]) == 6]
-            self.assertEqual(len(facets), 10)
-            self.assertEqual(len(set(facets)), 10, f"{name}: грани без светотени")
-
-    def test_star_contrasts_with_background(self):
-        for name, pal in th.PALETTES.items():
-            fills = [op[2] for op in logo.star_scene(50, 50, 30, pal)
-                     if op[0] == "poly" and op[2]]
-            bg = th.luminance(pal["bg"])
-            best = max(abs(th.luminance(c) - bg) for c in fills)
-            self.assertGreater(best, 0.25, f"{name}: звезда сливается с фоном")
 
 
 if __name__ == "__main__":
